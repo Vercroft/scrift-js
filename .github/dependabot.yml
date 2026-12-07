@@ -1,71 +1,52 @@
 version: 2
 
+multi-ecosystem-groups:
+  # Every ecosystem below joins this group: its version updates, majors included, come in one pull request a month.
+  # An ignore rule holds a new major for a planned upgrade. Security updates are not grouped: each opens at once,
+  # outside this schedule.
+  monthly:
+    schedule:
+      interval: monthly
+      time: "06:00"
+      timezone: Etc/UTC
+    open-pull-requests-limit: 3
+
 updates:
   - package-ecosystem: github-actions
     directory: /
-    schedule:
-      interval: monthly
+    multi-ecosystem-group: monthly
+    patterns: ["*"]
     cooldown:
       default-days: 7
-    groups:
-      github-actions-minor-and-patch:
-        applies-to: version-updates
-        patterns: ["*"]
-        update-types: ["minor", "patch"]
-      github-actions-security:
-        applies-to: security-updates
-        patterns: ["*"]
-    open-pull-requests-limit: 3
 
   # npm, pnpm and yarn all use the "npm" ecosystem.
   - package-ecosystem: npm
     directory: /
-    schedule:
-      interval: monthly
+    multi-ecosystem-group: monthly
+    patterns: ["*"]
     cooldown:
       default-days: 7 # must match pnpm minimumReleaseAge (10080 minutes)
-    groups:
-      npm-minor-and-patch:
-        applies-to: version-updates
-        patterns: ["*"]
-        update-types: ["minor", "patch"]
-      npm-security:
-        applies-to: security-updates
-        patterns: ["*"]
     # Node's types follow the minimum Node line in package.json's engines; a new Node major is a
     # planned change, not a monthly update.
     ignore:
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
-    open-pull-requests-limit: 3
+      # "typescript-eslint does not support TS 7.0": a planned upgrade once typescript-eslint supports TypeScript 7.
+      - dependency-name: "typescript"
+        versions: [">=7"]
 
   # The pinned remote hooks in .pre-commit-config.yaml (local hooks have no rev).
   - package-ecosystem: pre-commit
     directory: /
-    schedule:
-      interval: monthly
+    multi-ecosystem-group: monthly
+    patterns: ["*"]
     cooldown:
       default-days: 7
-    groups:
-      pre-commit-minor-and-patch:
-        applies-to: version-updates
-        patterns: ["*"]
-        update-types: ["minor", "patch"]
-    open-pull-requests-limit: 3
 
   # The hash-pinned CI tools (pre-commit, zizmor).
   - package-ecosystem: pip
     directory: /.github/requirements
-    schedule:
-      interval: monthly
+    multi-ecosystem-group: monthly
+    patterns: ["*"]
     cooldown:
       default-days: 7
-    groups:
-      pip-minor-and-patch:
-        applies-to: version-updates
-        patterns: ["*"]
-        update-types: ["minor", "patch"]
-      pip-security:
-        applies-to: security-updates
-        patterns: ["*"]
-    open-pull-requests-limit: 3
