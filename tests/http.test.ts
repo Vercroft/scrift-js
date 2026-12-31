@@ -260,7 +260,7 @@ describe('retryAfterSecondsFromHeader (via final HTTP 429)', () => {
     });
   });
 
-  it('floors fractional seconds in Retry-After', async () => {
+  it('rounds fractional seconds in Retry-After up', async () => {
     const http = clientWithQueue([
       { status: 429, body: rateBody, headers: { 'Retry-After': '0' } },
       {
@@ -270,7 +270,7 @@ describe('retryAfterSecondsFromHeader (via final HTTP 429)', () => {
       },
     ]);
     await expect(http.requestJson({ path: '/v1/catalog/x' })).rejects.toMatchObject({
-      retryAfter: 7,
+      retryAfter: 8,
     });
   });
 

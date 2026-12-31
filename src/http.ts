@@ -27,6 +27,8 @@ const DEFAULT_BASE_URL = 'https://api.scrift.app';
 const DEFAULT_TIMEOUT_MS = 30_000;
 const RETRY_AFTER_CAP_MS = 30_000;
 const DEFAULT_RETRY_DELAY_MS = 1_000;
+/** The longest delay a timer holds; a longer one fires at once. */
+const MAX_TIMEOUT_MS = 2_147_483_647;
 
 export interface HttpClientOptions {
   apiKey: string;
@@ -43,6 +45,16 @@ export interface RequestOptions {
   /** Override default `Accept` header for this request. */
   accept?: string;
 }
+
+/** An answer with a success status, its body read. */
+interface Answer<T> {
+  status: number;
+  headers: Headers;
+  body: T;
+}
+
+/** Settles as `promise` does, unless the time for the request runs out first. */
+type Within = <T>(promise: Promise<T>) => Promise<T>;
 
 /**
  * Sleep helper. Exposed as a module-level binding so tests can stub it out
@@ -132,8 +144,18 @@ export class HttpClient {
   constructor(options: HttpClientOptions) {
     validateApiKey(options.apiKey);
     this.apiKey = options.apiKey;
-    this.baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, '');
-    this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+
+    const baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    if (!isHttpUrl(baseUrl)) {
+      throw new TypeError(`baseUrl must be an http or https URL, such as ${DEFAULT_BASE_URL}`);
+    }
+    this.baseUrl = baseUrl.replace(/\/+$/, '');
+
+    const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    if (typeof timeoutMs !== 'number' || !(timeoutMs > 0 && timeoutMs <= MAX_TIMEOUT_MS)) {
+      throw new TypeError(`timeoutMs must be a number above 0 and at most ${MAX_TIMEOUT_MS}`);
+    }
+    this.timeoutMs = timeoutMs;
 
     const fetchImpl = options.fetch ?? globalThis.fetch;
     if (typeof fetchImpl !== 'function') {
@@ -153,12 +175,10 @@ export class HttpClient {
   async requestJson<T extends object>(
     options: RequestOptions,
   ): Promise<T & { rateLimit: RateLimitInfo | null }> {
-    const response = await this.send(options);
-    const data = (await response.json()) as T;
-    const rateLimit = parseRateLimitHeaders(response.headers);
+    const { status, headers, body } = await this.send(options, (response) => response.text());
     return attachRateLimit(
-      data as Record<string, unknown>,
-      rateLimit,
+      parseJsonObject(body, status),
+      parseRateLimitHeaders(headers),
     ) as T & { rateLimit: RateLimitInfo | null };
   }
 
@@ -167,8 +187,7 @@ export class HttpClient {
    * Used by the SVG endpoint, which returns `image/svg+xml`.
    */
   async requestText(options: RequestOptions): Promise<string> {
-    const response = await this.send(options);
-    return await response.text();
+    return (await this.send(options, (response) => response.text())).body;
   }
 
   /**
@@ -176,8 +195,7 @@ export class HttpClient {
    * Used by PNG/WebP raster endpoints.
    */
   async requestArrayBuffer(options: RequestOptions): Promise<ArrayBuffer> {
-    const response = await this.send(options);
-    return await response.arrayBuffer();
+    return (await this.send(options, (response) => response.arrayBuffer())).body;
   }
 
   // ---------------------------------------------------------------------
@@ -209,7 +227,10 @@ export class HttpClient {
     return headers;
   }
 
-  private async send(options: RequestOptions): Promise<Response> {
+  private async send<T>(
+    options: RequestOptions,
+    read: (response: Response) => Promise<T>,
+  ): Promise<Answer<T>> {
     const method = options.method ?? 'GET';
     const url = this.buildUrl(options.path, options.query);
     const hasBody = options.body !== undefined;
@@ -217,39 +238,99 @@ export class HttpClient {
     const init: RequestInit = {
       method,
       headers: this.buildHeaders(hasBody, options.accept),
+      // A redirect could take the API key to another host.
+      redirect: 'manual',
     };
     if (hasBody) {
       init.body = JSON.stringify(options.body);
     }
 
-    let response = await this.fetchWithTimeout(url, init);
-
-    if (response.status === 429) {
-      const delayMs = parseRetryAfter(response.headers.get('Retry-After'));
-      await sleep(delayMs);
-      response = await this.fetchWithTimeout(url, init);
+    let outcome = await this.attempt(url, init, read, true);
+    if ('retryInMs' in outcome) {
+      await sleep(outcome.retryInMs);
+      outcome = await this.attempt(url, init, read, false);
     }
-
-    if (!response.ok) {
-      await raiseForStatus(response);
-    }
-    return response;
+    return outcome as Answer<T>;
   }
 
-  private async fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+  /** One request and the reading of its answer, both within `timeoutMs`. */
+  private async attempt<T>(
+    url: string,
+    init: RequestInit,
+    read: (response: Response) => Promise<T>,
+    mayRetry: boolean,
+  ): Promise<Answer<T> | { retryInMs: number }> {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // A caller's own fetch may ignore the signal, so the time limit does not rely on it.
+    const deadline = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(controller.signal.reason);
+      }, this.timeoutMs);
+    });
+    const within: Within = (promise) => Promise.race([promise, deadline]);
+
     try {
-      return await this.fetchImpl(url, { ...init, signal: controller.signal });
-    } catch (err) {
-      if (isAbortError(err)) {
-        throw new APIError(`Request to ${url} timed out after ${this.timeoutMs}ms`);
+      const response = await within(this.fetchImpl(url, { ...init, signal: controller.signal }));
+      const retry = mayRetry && response.status === 429;
+      // A browser hides the status of a redirect: the type is all it shows.
+      const redirect =
+        response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400);
+
+      if (retry || redirect) {
+        // The body is of no use; cancelling it frees the connection.
+        void response.body?.cancel().catch(() => {});
       }
-      throw new APIError(`Network request to ${url} failed: ${errorMessage(err)}`);
+      if (retry) {
+        return { retryInMs: parseRetryAfter(response.headers.get('Retry-After')) };
+      }
+      if (redirect) {
+        throw new APIError(`The API answered ${url} with a redirect, which is not followed`, {
+          statusCode: response.status || undefined,
+        });
+      }
+      if (!response.ok) {
+        await raiseForStatus(response, within);
+      }
+      return {
+        status: response.status,
+        headers: response.headers,
+        body: await within(read(response)),
+      };
+    } catch (err) {
+      if (err instanceof ScriftError) throw err;
+      const message =
+        controller.signal.aborted || isAbortError(err)
+          ? `Request to ${url} timed out after ${this.timeoutMs}ms`
+          : `Network request to ${url} failed: ${errorMessage(err)}`;
+      throw new APIError(message, { cause: err });
     } finally {
       clearTimeout(timer);
     }
   }
+}
+
+function isHttpUrl(text: string): boolean {
+  try {
+    return /^https?:$/.test(new URL(text).protocol);
+  } catch {
+    return false;
+  }
+}
+
+function parseJsonObject(text: string, status: number): Record<string, unknown> {
+  let cause: unknown;
+  try {
+    const data: unknown = JSON.parse(text);
+    if (data !== null && typeof data === 'object' && !Array.isArray(data)) {
+      return data as Record<string, unknown>;
+    }
+    cause = new TypeError('The JSON is not an object');
+  } catch (err) {
+    cause = err;
+  }
+  throw new APIError('The answer is not the JSON of an object', { statusCode: status, cause });
 }
 
 function isAbortError(err: unknown): boolean {
@@ -264,58 +345,52 @@ function errorMessage(err: unknown): string {
   return String(err);
 }
 
+/** The seconds `Retry-After` asks to wait, or null if it is absent or names none. */
+function retryAfterSeconds(header: string | null): number | null {
+  const text = header?.trim();
+  if (!text) return null;
+
+  const seconds = Number(text);
+  if (!Number.isNaN(seconds)) {
+    return Number.isFinite(seconds) && seconds >= 0 ? seconds : null;
+  }
+  // An HTTP date starts with a day name; Date.parse reads much else as a date.
+  const date = /^[A-Za-z]{3}/.test(text) ? Date.parse(text) : Number.NaN;
+  return Number.isNaN(date) ? null : Math.max(0, (date - Date.now()) / 1000);
+}
+
 /**
  * Parse the `Retry-After` header into a delay in milliseconds.
  */
 export function parseRetryAfter(header: string | null): number {
-  if (!header) return DEFAULT_RETRY_DELAY_MS;
-
-  const asNumber = Number(header);
-  if (Number.isFinite(asNumber) && asNumber >= 0) {
-    return Math.min(asNumber * 1000, RETRY_AFTER_CAP_MS);
-  }
-
-  const asDate = Date.parse(header);
-  if (!Number.isNaN(asDate)) {
-    const delta = asDate - Date.now();
-    if (delta <= 0) return 0;
-    return Math.min(delta, RETRY_AFTER_CAP_MS);
-  }
-
-  return DEFAULT_RETRY_DELAY_MS;
+  const seconds = retryAfterSeconds(header);
+  return seconds === null
+    ? DEFAULT_RETRY_DELAY_MS
+    : Math.min(seconds * 1000, RETRY_AFTER_CAP_MS);
 }
 
-function retryAfterSecondsFromHeader(header: string | null): number | null {
-  if (!header) return null;
-  const trimmed = header.trim();
-  const asNum = Number(trimmed);
-  if (Number.isFinite(asNum) && asNum >= 0) {
-    return Math.floor(asNum);
-  }
-  const asDate = Date.parse(trimmed);
-  if (!Number.isNaN(asDate)) {
-    return Math.max(0, Math.floor((asDate - Date.now()) / 1000));
-  }
-  return null;
-}
-
-export async function raiseForStatus(response: Response): Promise<never> {
+export async function raiseForStatus(
+  response: Response,
+  within: Within = (promise) => promise,
+): Promise<never> {
   const { status } = response;
   let errorCode: string | undefined;
   let message: string | undefined;
+  let cause: unknown;
 
   try {
-    const body = (await response.clone().json()) as Partial<ApiErrorBody>;
+    const body = (await within(response.json())) as Partial<ApiErrorBody>;
     if (body && typeof body === 'object') {
       if (typeof body.error === 'string') errorCode = body.error;
       if (typeof body.message === 'string') message = body.message;
     }
-  } catch {
-    // Non-JSON body.
+  } catch (err) {
+    // A body that is not JSON says nothing; one that could not be read is a fault to keep.
+    if (!(err instanceof SyntaxError)) cause = err;
   }
 
   const finalMessage = message ?? `HTTP ${status} ${response.statusText}`.trim();
-  const init = { statusCode: status, errorCode };
+  const init = { statusCode: status, errorCode, cause };
 
   switch (status) {
     case 401:
@@ -325,12 +400,10 @@ export async function raiseForStatus(response: Response): Promise<never> {
     case 422:
       throw new ValidationError(finalMessage, init);
     case 429: {
-      const retryAfter = retryAfterSecondsFromHeader(
-        response.headers.get('Retry-After'),
-      );
+      const seconds = retryAfterSeconds(response.headers.get('Retry-After'));
       throw new ScriftRateLimitError(finalMessage, {
         ...init,
-        retryAfter,
+        retryAfter: seconds === null ? null : Math.ceil(seconds),
       });
     }
     default:

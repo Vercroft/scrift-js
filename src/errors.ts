@@ -10,6 +10,8 @@
 export interface ScriftErrorInit {
   statusCode?: number;
   errorCode?: string;
+  /** The fault underneath, such as the one `fetch` threw. */
+  cause?: unknown;
 }
 
 /**
@@ -23,7 +25,7 @@ export class ScriftError extends Error {
   public readonly errorCode: string | undefined;
 
   constructor(message: string, init: ScriftErrorInit = {}) {
-    super(message);
+    super(message, init.cause === undefined ? undefined : { cause: init.cause });
     this.name = 'ScriftError';
     this.statusCode = init.statusCode;
     this.errorCode = init.errorCode;
