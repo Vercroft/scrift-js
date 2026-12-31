@@ -206,23 +206,36 @@ export interface RasterOptions {
 // ---------------------------------------------------------------------------
 
 /**
+ * Throw {@link TypeError} unless `slug` can be sent: text that is not blank, not "." or "..", which
+ * no encoding keeps in a path, and well-formed Unicode. Returns it encoded as one part of a path.
+ */
+export function slugPath(slug: string, name = 'slug'): string {
+  if (typeof slug !== 'string' || slug.trim() === '') {
+    throw new TypeError(`${name} must be a non-empty string`);
+  }
+  if (slug === '.' || slug === '..') {
+    throw new TypeError(`${name} must not be "${slug}"`);
+  }
+  try {
+    return encodeURIComponent(slug);
+  } catch {
+    throw new TypeError(`${name} must be well-formed Unicode`);
+  }
+}
+
+/**
  * Validate `catalog.batch(slugs)` arguments before any HTTP call.
  */
 export function assertValidBatchSlugs(slugs: string[]): void {
-  if (!Array.isArray(slugs)) {
-    throw new TypeError('slugs must be a non-empty array');
-  }
-  if (slugs.length === 0) {
+  if (!Array.isArray(slugs) || slugs.length === 0) {
     throw new TypeError('slugs must be a non-empty array');
   }
   if (slugs.length > 50) {
     throw new TypeError('slugs must contain at most 50 entries');
   }
+  // Not forEach: it would skip the holes of a sparse array.
   for (let i = 0; i < slugs.length; i++) {
-    const s = slugs[i];
-    if (typeof s !== 'string' || s.trim() === '') {
-      throw new TypeError(`slugs[${i}] must be a non-empty string`);
-    }
+    slugPath(slugs[i] as string, `slugs[${i}]`);
   }
 }
 
@@ -247,15 +260,9 @@ export function assertValidListOptions(options: ListOptions): void {
 }
 
 /**
- * Validate raster slug and optional size before any HTTP call.
+ * Validate the optional raster size before any HTTP call.
  */
-export function assertValidRasterArgs(
-  slug: string,
-  size: RasterSize | undefined,
-): void {
-  if (typeof slug !== 'string' || slug.trim() === '') {
-    throw new TypeError('slug must be a non-empty string');
-  }
+export function assertValidRasterSize(size: RasterSize | undefined): void {
   if (size !== undefined && !RASTER_SIZES.has(size)) {
     throw new TypeError(
       `size must be one of ${Array.from(RASTER_SIZES).join(', ')} when provided`,

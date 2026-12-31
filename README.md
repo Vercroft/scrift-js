@@ -8,17 +8,7 @@ browsers, Deno, Bun, Cloudflare Workers, Vercel Edge.
 [![CI](https://github.com/Vercroft/scrift-js/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Vercroft/scrift-js/actions/workflows/ci.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Vercroft/scrift-js/badge)](https://scorecard.dev/viewer/?uri=github.com/Vercroft/scrift-js)
 
-How a change ships:
-
-```mermaid
-flowchart LR
-  PR[Pull request] --> CI[CI and Gate summary]
-  CI --> Approval[Maintainer approval]
-  Approval --> Main[Merge to main]
-  Main --> Tag[Signed release tag]
-  Tag --> Release[Release workflow: tests, tarball, attested SBOM]
-  Release --> npm[npm, with provenance]
-```
+How a change ships: [the release steps](https://github.com/Vercroft/scrift-js/blob/main/docs/CONTRIBUTING.md#release).
 
 ## Install
 
@@ -94,14 +84,19 @@ new Scrift({
 });
 ```
 
+`baseUrl` must be an `http` or `https` URL, and `timeoutMs` a number above 0 and at most 2147483647. The time limit
+covers one request with its whole answer. No redirect is followed; a `fetch` of your own must honour
+`redirect: 'manual'`, or your API key can reach another host.
+
 If you do not supply a `fetch` option, the SDK uses the platform's native
 `fetch`. Pass your own implementation if you need custom pooling, logging,
 or if you're on a runtime where the global `fetch` is absent.
 
 ## Error handling
 
-Every error raised by the SDK is a subclass of `ScriftError`, so a single
-`catch` is sufficient:
+Every fault of a request is a subclass of `ScriftError`. A wrong argument or
+constructor option is a `TypeError`, thrown by the call itself before any
+request, not as a rejected promise.
 
 ```ts
 import {
@@ -138,12 +133,14 @@ try {
 | `NotFoundError`       | 404         | Slug, domain, or variant does not exist          |
 | `ValidationError`     | 422         | Request parameters failed server-side validation |
 | `ScriftRateLimitError`| 429         | Rate limit exhausted (retried once automatically)|
-| `APIError`            | other       | 5xx, network failures, timeouts                  |
+| `APIError`            | other       | 5xx, redirects, unreadable answers, network failures, timeouts |
 
 Every error exposes:
 
 - `message` - human-readable description
-- `statusCode` - HTTP status (when available)
+- `statusCode` - HTTP status. An error answer keeps it even when its body breaks off. `undefined` when no status
+  arrived, when a successful answer broke off before its end, and for a redirect in a browser
+- `cause` - the fault underneath, when there is one
 - `errorCode` - machine-readable code from the API (e.g. `"service_not_found"`)
 
 `ScriftRateLimitError` additionally exposes `retryAfter` (`number | null`,
@@ -169,7 +166,7 @@ other 4xx errors - those fail fast. If the retry also returns 429, a
 - Vercel Edge Runtime
 - AWS Lambda (Node 24 or later runtime)
 
-Zero runtime dependencies. The entire library ships as a single ~10 KB file.
+Zero runtime dependencies. The library ships as a single file of about 17 KB, 5 KB gzipped.
 
 ## Support
 

@@ -6,17 +6,32 @@ this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-31
+
 ### Changed
 
-- Releases are published with npm trusted publishing, so each one carries npm
-  provenance, and come with a CycloneDX SBOM attested against the published
-  tarball.
+- **Breaking:** Node.js 18, 20 and 22 are no longer supported; the minimum is Node.js 24 (`engines`: `>=24`).
+- **Breaking:** no redirect is followed, so your API key goes to one host only. A redirect raises `APIError`. A
+  `baseUrl` that starts with `http://` and is redirected to HTTPS now fails: use `https://`.
+- **Breaking:** the constructor throws `TypeError` for a `baseUrl` that is not an `http` or `https` URL, and for a
+  `timeoutMs` that is not above 0 and at most 2147483647.
+- **Breaking:** a slug that is empty, only spaces, ".", ".." or not well-formed Unicode throws `TypeError` before the
+  request, in every method that takes a slug.
+- **Breaking:** an answer that is not the JSON it should be, and a connection that drops while the answer arrives,
+  raise `APIError`, no longer a `SyntaxError` or a `TypeError`. The fault underneath is its `cause`, also for a
+  timeout and when there is no connection.
+- `timeoutMs` covers the whole answer, its body included, also with your own `fetch`.
+- Releases go to npm with trusted publishing and are public only once a maintainer approves them there; each carries
+  npm provenance, and comes with a CycloneDX SBOM attested against the published tarball.
 - The copyright holder is Vercroft.
 
-### Removed
+### Fixed
 
-- **Breaking:** Node.js 18, 20 and 22 are no longer supported; the minimum is
-  Node.js 24 (`engines`: `>=24`).
+- API keys with "-" or "_" after the prefix are accepted. The API issues such keys, and the client refused most of
+  them.
+- A request no longer waits forever when the answer stops halfway.
+- A `Retry-After` that is negative or not a finite number counts as absent: the client waits 1 second, and
+  `retryAfter` is `null`. A fraction of a second is rounded up in `retryAfter`.
 
 ## [0.2.0] - 2026-04-12
 

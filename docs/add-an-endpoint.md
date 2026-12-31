@@ -7,7 +7,7 @@ Only for a route the API already serves: never guess a response shape.
 1. Add its response types to `src/types.ts`, with the API's field names unchanged.
 2. Add a method to its resource in `src/resources/`: one call to `this.http.requestJson`, `requestText` or
    `requestArrayBuffer` with the path, query and body. An argument check goes in a `types.ts` helper, as
-   `assertValidBatchSlugs` does.
+   `assertValidBatchSlugs` does. A slug in a path always goes through `slugPath`.
 3. Test it in `tests/<resource>.test.ts`: the URL, method, body and return value, and one error status it can return.
 4. Add its row to the method table in `README.md`.
 

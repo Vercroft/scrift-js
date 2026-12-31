@@ -31,12 +31,7 @@ export class ScriftClient {
   public readonly raster: RasterResource;
 
   constructor(options: ScriftOptions) {
-    const http = new HttpClient({
-      apiKey: options.apiKey,
-      baseUrl: options.baseUrl,
-      timeoutMs: options.timeoutMs,
-      fetch: options.fetch,
-    });
+    const http = new HttpClient(options);
     this.catalog = new CatalogResource(http);
     this.svg = new SvgResource(http);
     this.brand = new BrandResource(http);

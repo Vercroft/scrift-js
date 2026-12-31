@@ -15,7 +15,7 @@ import type {
   SearchResponse,
   ServiceResponse,
 } from '../types.js';
-import { assertValidBatchSlugs, assertValidListOptions } from '../types.js';
+import { assertValidBatchSlugs, assertValidListOptions, slugPath } from '../types.js';
 
 export class CatalogResource {
   constructor(private readonly http: HttpClient) {}
@@ -27,7 +27,7 @@ export class CatalogResource {
    */
   get(slug: string): Promise<ServiceResponse> {
     return this.http.requestJson<ServiceResponse>({
-      path: `/v1/catalog/${encodeURIComponent(slug)}`,
+      path: `/v1/catalog/${slugPath(slug)}`,
     });
   }
 

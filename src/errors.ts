@@ -1,15 +1,16 @@
 /**
  * Error hierarchy raised by the Scrift SDK.
  *
- * Every error raised by the SDK is an instance of {@link ScriftError}, so a
- * single `catch (err) { if (err instanceof ScriftError) … }` is sufficient to
- * catch everything the SDK might throw. Callers who want to react to specific
+ * Every fault of a request is an instance of {@link ScriftError}; a wrong
+ * argument or option is a `TypeError`. Callers who want to react to specific
  * failure modes can narrow to one of the subclasses below.
  */
 
 export interface ScriftErrorInit {
   statusCode?: number;
   errorCode?: string;
+  /** The fault underneath, such as the one `fetch` threw. */
+  cause?: unknown;
 }
 
 /**
@@ -23,7 +24,7 @@ export class ScriftError extends Error {
   public readonly errorCode: string | undefined;
 
   constructor(message: string, init: ScriftErrorInit = {}) {
-    super(message);
+    super(message, init.cause === undefined ? undefined : { cause: init.cause });
     this.name = 'ScriftError';
     this.statusCode = init.statusCode;
     this.errorCode = init.errorCode;
@@ -38,7 +39,6 @@ export class AuthenticationError extends ScriftError {
   constructor(message: string, init: ScriftErrorInit = {}) {
     super(message, init);
     this.name = 'AuthenticationError';
-    Object.setPrototypeOf(this, new.target.prototype);
   }
 }
 
@@ -47,7 +47,6 @@ export class NotFoundError extends ScriftError {
   constructor(message: string, init: ScriftErrorInit = {}) {
     super(message, init);
     this.name = 'NotFoundError';
-    Object.setPrototypeOf(this, new.target.prototype);
   }
 }
 
@@ -71,7 +70,6 @@ export class ScriftRateLimitError extends ScriftError {
     super(message, init);
     this.name = 'ScriftRateLimitError';
     this.retryAfter = init.retryAfter ?? null;
-    Object.setPrototypeOf(this, new.target.prototype);
   }
 }
 
@@ -85,7 +83,6 @@ export class ValidationError extends ScriftError {
   constructor(message: string, init: ScriftErrorInit = {}) {
     super(message, init);
     this.name = 'ValidationError';
-    Object.setPrototypeOf(this, new.target.prototype);
   }
 }
 
@@ -97,6 +94,5 @@ export class APIError extends ScriftError {
   constructor(message: string, init: ScriftErrorInit = {}) {
     super(message, init);
     this.name = 'APIError';
-    Object.setPrototypeOf(this, new.target.prototype);
   }
 }
