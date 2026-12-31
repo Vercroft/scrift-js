@@ -20,15 +20,7 @@ export class RasterResource {
    * @param options.variant Optional variant name.
    */
   getPng(slug: string, options: RasterOptions = {}): Promise<ArrayBuffer> {
-    assertValidRasterSize(options.size);
-    return this.http.requestArrayBuffer({
-      path: `/v1/png/${slugPath(slug)}`,
-      query: {
-        size: options.size,
-        variant: options.variant,
-      },
-      accept: 'image/png',
-    });
+    return this.get('png', slug, options);
   }
 
   /**
@@ -38,18 +30,16 @@ export class RasterResource {
    * @param options.size Optional square size in pixels (32, 64, 128, 256, 512).
    * @param options.variant Optional variant name.
    */
-  getWebp(
-    slug: string,
-    options: RasterOptions = {},
-  ): Promise<ArrayBuffer> {
+  getWebp(slug: string, options: RasterOptions = {}): Promise<ArrayBuffer> {
+    return this.get('webp', slug, options);
+  }
+
+  private get(format: 'png' | 'webp', slug: string, options: RasterOptions): Promise<ArrayBuffer> {
     assertValidRasterSize(options.size);
     return this.http.requestArrayBuffer({
-      path: `/v1/webp/${slugPath(slug)}`,
-      query: {
-        size: options.size,
-        variant: options.variant,
-      },
-      accept: 'image/webp',
+      path: `/v1/${format}/${slugPath(slug)}`,
+      query: { size: options.size, variant: options.variant },
+      accept: `image/${format}`,
     });
   }
 }

@@ -128,6 +128,39 @@ describe('a fetch that ignores the abort signal', () => {
   });
 });
 
+describe("a caller's own fetch", () => {
+  it('whose body has no cancel is still retried after a 429', async () => {
+    const limited = Object.defineProperty(
+      new Response(null, { status: 429, headers: { 'Retry-After': '0' } }),
+      'body',
+      // As with a fetch whose body is a Node stream.
+      { value: {} },
+    );
+    const answers = [limited, new Response('<svg/>')];
+    const fetch = async () => answers.shift() as Response;
+    await expect(client({ fetch }).svg.get('stripe')).resolves.toBe('<svg/>');
+  });
+
+  it('that answers after the time limit has its body cancelled', async () => {
+    const cancel = vi.fn();
+    const fetch = () =>
+      new Promise<Response>((resolve) =>
+        setTimeout(() => resolve(new Response(new ReadableStream({ cancel }))), 100),
+      );
+    await fault(client({ fetch, timeoutMs: 20 }).svg.get('stripe'));
+    await vi.waitFor(() => expect(cancel).toHaveBeenCalled());
+  });
+
+  it('that gives up by itself is not reported as our time limit', async () => {
+    const fetch = async () => {
+      throw new DOMException('too slow', 'TimeoutError');
+    };
+    const err = await fault(client({ fetch }).svg.get('stripe'));
+    expect(err.message).toContain('timed out');
+    expect(err.message).not.toContain('30000ms');
+  });
+});
+
 describe('a redirect', () => {
   it('is not followed, so the key reaches no other host', async () => {
     const reached: unknown[] = [];

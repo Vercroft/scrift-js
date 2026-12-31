@@ -227,10 +227,7 @@ export function slugPath(slug: string, name = 'slug'): string {
  * Validate `catalog.batch(slugs)` arguments before any HTTP call.
  */
 export function assertValidBatchSlugs(slugs: string[]): void {
-  if (!Array.isArray(slugs)) {
-    throw new TypeError('slugs must be a non-empty array');
-  }
-  if (slugs.length === 0) {
+  if (!Array.isArray(slugs) || slugs.length === 0) {
     throw new TypeError('slugs must be a non-empty array');
   }
   if (slugs.length > 50) {

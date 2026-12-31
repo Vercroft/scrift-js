@@ -40,7 +40,6 @@ export class AuthenticationError extends ScriftError {
   constructor(message: string, init: ScriftErrorInit = {}) {
     super(message, init);
     this.name = 'AuthenticationError';
-    Object.setPrototypeOf(this, new.target.prototype);
   }
 }
 
@@ -49,7 +48,6 @@ export class NotFoundError extends ScriftError {
   constructor(message: string, init: ScriftErrorInit = {}) {
     super(message, init);
     this.name = 'NotFoundError';
-    Object.setPrototypeOf(this, new.target.prototype);
   }
 }
 
@@ -73,7 +71,6 @@ export class ScriftRateLimitError extends ScriftError {
     super(message, init);
     this.name = 'ScriftRateLimitError';
     this.retryAfter = init.retryAfter ?? null;
-    Object.setPrototypeOf(this, new.target.prototype);
   }
 }
 
@@ -87,7 +84,6 @@ export class ValidationError extends ScriftError {
   constructor(message: string, init: ScriftErrorInit = {}) {
     super(message, init);
     this.name = 'ValidationError';
-    Object.setPrototypeOf(this, new.target.prototype);
   }
 }
 
@@ -99,6 +95,5 @@ export class APIError extends ScriftError {
   constructor(message: string, init: ScriftErrorInit = {}) {
     super(message, init);
     this.name = 'APIError';
-    Object.setPrototypeOf(this, new.target.prototype);
   }
 }

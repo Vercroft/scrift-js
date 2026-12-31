@@ -3,12 +3,7 @@
  *
  * This is the ONLY place in the SDK that speaks HTTP. Resources delegate to
  * `HttpClient.request{Json,Text,ArrayBuffer}` and never touch `fetch`, headers,
- * retries, or error mapping themselves. The dependency direction is strict:
- *
- *     resources  ──►  http  ──►  errors
- *
- * Nothing upstream of `http.ts` imports it except `client.ts`, and nothing
- * downstream of it is imported by `http.ts` except `errors.ts` and `types.ts`.
+ * retries, or error mapping themselves. docs/invariants.md holds the layer rules.
  */
 
 import { validateApiKey } from './api-key.js';
@@ -20,7 +15,7 @@ import {
   ScriftError,
   ValidationError,
 } from './errors.js';
-import type { ApiErrorBody, RateLimitInfo } from './types.js';
+import type { ApiErrorBody, RateLimitInfo, ScriftOptions } from './types.js';
 import { VERSION } from './version.js';
 
 const DEFAULT_BASE_URL = 'https://api.scrift.app';
@@ -30,12 +25,7 @@ const DEFAULT_RETRY_DELAY_MS = 1_000;
 /** The longest delay a timer holds; a longer one fires at once. */
 const MAX_TIMEOUT_MS = 2_147_483_647;
 
-export interface HttpClientOptions {
-  apiKey: string;
-  baseUrl?: string;
-  timeoutMs?: number;
-  fetch?: typeof fetch;
-}
+export type HttpClientOptions = ScriftOptions;
 
 export interface RequestOptions {
   method?: 'GET' | 'POST';
@@ -56,12 +46,7 @@ interface Answer<T> {
 /** Settles as `promise` does, unless the time for the request runs out first. */
 type Within = <T>(promise: Promise<T>) => Promise<T>;
 
-/**
- * Sleep helper. Exposed as a module-level binding so tests can stub it out
- * without having to monkey-patch `global.setTimeout`.
- */
-export const sleep = (ms: number): Promise<void> =>
-  new Promise((resolve) => setTimeout(resolve, ms));
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * Parse `X-RateLimit-*` headers into {@link RateLimitInfo}.
@@ -82,57 +67,23 @@ function headerInt(headers: Headers, name: string): number | null {
   return Number.isFinite(n) ? Math.trunc(n) : null;
 }
 
-function attachRateLimit(
-  data: Record<string, unknown>,
-  rateLimit: RateLimitInfo | null,
-): Record<string, unknown> & { rateLimit: RateLimitInfo | null } {
-  const withTop = { ...data, rateLimit } as Record<string, unknown> & {
-    rateLimit: RateLimitInfo | null;
-  };
+/** Put `rateLimit` on the answer, and on each service entry in it. */
+function attachRateLimit(data: Record<string, unknown>, rateLimit: RateLimitInfo | null) {
+  const out: Record<string, unknown> & { rateLimit: RateLimitInfo | null } = { ...data, rateLimit };
+  if (rateLimit === null) return out;
 
-  if (rateLimit === null) {
-    return withTop;
+  const stamp = (v: unknown) => (v !== null && typeof v === 'object' ? { ...v, rateLimit } : v);
+  const { results, items, matches } = data;
+  if (results && typeof results === 'object') {
+    out.results = Object.fromEntries(
+      Object.entries(results).map(([slug, v]) => [slug, Array.isArray(v) ? v : stamp(v)]),
+    );
+  } else if (Array.isArray(items)) {
+    out.items = items.map(stamp);
+  } else if (Array.isArray(matches)) {
+    out.matches = matches.map(stamp);
   }
-
-  if ('results' in data && data.results && typeof data.results === 'object') {
-    const results = { ...(data.results as Record<string, unknown>) };
-    for (const key of Object.keys(results)) {
-      const v = results[key];
-      if (v !== null && typeof v === 'object' && !Array.isArray(v)) {
-        results[key] = {
-          ...(v as Record<string, unknown>),
-          rateLimit,
-        };
-      }
-    }
-    return { ...withTop, results } as typeof withTop;
-  }
-
-  if ('items' in data && Array.isArray(data.items)) {
-    return {
-      ...withTop,
-      items: (data.items as unknown[]).map((item) =>
-        item !== null && typeof item === 'object'
-          ? { ...(item as Record<string, unknown>), rateLimit }
-          : item,
-      ),
-    } as typeof withTop;
-  }
-
-  if ('matches' in data && Array.isArray(data.matches)) {
-    return {
-      ...withTop,
-      matches: (data.matches as unknown[]).map((item) =>
-        item !== null && typeof item === 'object'
-          ? { ...(item as Record<string, unknown>), rateLimit }
-          : item,
-      ),
-    } as typeof withTop;
-  }
-
-  return withTop as Record<string, unknown> & {
-    rateLimit: RateLimitInfo | null;
-  };
+  return out;
 }
 
 export class HttpClient {
@@ -272,26 +223,20 @@ export class HttpClient {
     const within: Within = (promise) => Promise.race([promise, deadline]);
 
     try {
-      const response = await within(this.fetchImpl(url, { ...init, signal: controller.signal }));
-      const retry = mayRetry && response.status === 429;
-      // A browser hides the status of a redirect: the type is all it shows.
-      const redirect =
-        response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400);
-
-      if (retry || redirect) {
-        // The body is of no use; cancelling it frees the connection.
-        void response.body?.cancel().catch(() => {});
-      }
-      if (retry) {
+      const pending = this.fetchImpl(url, { ...init, signal: controller.signal });
+      // A fetch that ignores the signal may still answer: nobody reads that body.
+      controller.signal.addEventListener('abort', () => {
+        void Promise.resolve(pending)
+          .then(discardBody)
+          .catch(() => {});
+      });
+      const response = await within(pending);
+      if (mayRetry && response.status === 429) {
+        discardBody(response);
         return { retryInMs: parseRetryAfter(response.headers.get('Retry-After')) };
       }
-      if (redirect) {
-        throw new APIError(`The API answered ${url} with a redirect, which is not followed`, {
-          statusCode: response.status || undefined,
-        });
-      }
       if (!response.ok) {
-        await raiseForStatus(response, within);
+        await raiseForStatus(response, within, url);
       }
       return {
         status: response.status,
@@ -300,10 +245,12 @@ export class HttpClient {
       };
     } catch (err) {
       if (err instanceof ScriftError) throw err;
-      const message =
-        controller.signal.aborted || isAbortError(err)
-          ? `Request to ${url} timed out after ${this.timeoutMs}ms`
-          : `Network request to ${url} failed: ${errorMessage(err)}`;
+      let message = `Network request to ${url} failed: ${errorMessage(err)}`;
+      if (controller.signal.aborted) {
+        message = `Request to ${url} timed out after ${this.timeoutMs}ms`;
+      } else if (isAbortError(err)) {
+        message = `Request to ${url} timed out or was aborted in fetch`;
+      }
       throw new APIError(message, { cause: err });
     } finally {
       clearTimeout(timer);
@@ -320,17 +267,21 @@ function isHttpUrl(text: string): boolean {
 }
 
 function parseJsonObject(text: string, status: number): Record<string, unknown> {
-  let cause: unknown;
   try {
     const data: unknown = JSON.parse(text);
     if (data !== null && typeof data === 'object' && !Array.isArray(data)) {
       return data as Record<string, unknown>;
     }
-    cause = new TypeError('The JSON is not an object');
-  } catch (err) {
-    cause = err;
+    throw new TypeError('The JSON is not an object');
+  } catch (cause) {
+    throw new APIError('The answer is not the JSON of an object', { statusCode: status, cause });
   }
-  throw new APIError('The answer is not the JSON of an object', { statusCode: status, cause });
+}
+
+/** Cancel a body nobody will read, which frees the connection. */
+function discardBody(response: Response): void {
+  // A caller's own fetch may give a body without `cancel`, such as a Node stream.
+  void response.body?.cancel?.()?.catch(() => {});
 }
 
 function isAbortError(err: unknown): boolean {
@@ -372,8 +323,16 @@ export function parseRetryAfter(header: string | null): number {
 export async function raiseForStatus(
   response: Response,
   within: Within = (promise) => promise,
+  url = response.url,
 ): Promise<never> {
   const { status } = response;
+  // A browser hides the status of a redirect: the type is all it shows.
+  if (response.type === 'opaqueredirect' || (status >= 300 && status < 400)) {
+    discardBody(response);
+    throw new APIError(`The API answered ${url} with a redirect, which is not followed`, {
+      statusCode: status || undefined,
+    });
+  }
   let errorCode: string | undefined;
   let message: string | undefined;
   let cause: unknown;
