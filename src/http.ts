@@ -100,7 +100,9 @@ export class HttpClient {
     if (!isHttpUrl(baseUrl)) {
       throw new TypeError(`baseUrl must be an http or https URL, such as ${DEFAULT_BASE_URL}`);
     }
-    this.baseUrl = baseUrl.replace(/\/+$/, '');
+    let end = baseUrl.length;
+    while (baseUrl[end - 1] === '/') end -= 1;
+    this.baseUrl = baseUrl.slice(0, end);
 
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     if (typeof timeoutMs !== 'number' || !(timeoutMs > 0 && timeoutMs <= MAX_TIMEOUT_MS)) {
