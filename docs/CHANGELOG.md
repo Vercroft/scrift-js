@@ -21,8 +21,8 @@ this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   raise `APIError`, no longer a `SyntaxError` or a `TypeError`. The fault underneath is its `cause`, also for a
   timeout and when there is no connection.
 - `timeoutMs` covers the whole answer, its body included, also with your own `fetch`.
-- Releases are published with npm trusted publishing, so each one carries npm provenance, and come with a CycloneDX
-  SBOM attested against the published tarball.
+- Releases go to npm with trusted publishing and are public only once a maintainer approves them there; each carries
+  npm provenance, and comes with a CycloneDX SBOM attested against the published tarball.
 - The copyright holder is Vercroft.
 
 ### Fixed

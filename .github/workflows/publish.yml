@@ -1,4 +1,4 @@
-name: Publish to npm
+name: Stage a release on npm
 
 on:
   push:
@@ -100,9 +100,9 @@ jobs:
           path: ${{ runner.temp }}/scrift-sdk.cdx.json
           if-no-files-found: error
 
-  # The only job that can publish. It runs none of the repository's code.
+  # The only job that can send a release to npm. It runs none of the repository's code.
   publish:
-    name: Publish
+    name: Stage
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -121,13 +121,13 @@ jobs:
           registry-url: 'https://registry.npmjs.org'
           package-manager-cache: false
 
-      # Trusted publishing needs npm 11.5.1 or later (docs.npmjs.com/trusted-publishers).
-      - name: Require npm 11.5.1 or later
+      # Staged publishing needs npm 11.15.0 or later (docs.npmjs.com/staged-publishing).
+      - name: Require npm 11.15.0 or later
         run: |
           node -e '
-            const [major, minor, patch] = process.argv[1].split(".").map(Number);
-            const ok = major > 11 || (major === 11 && (minor > 5 || (minor === 5 && patch >= 1)));
-            if (!ok) { console.error(`npm ${process.argv[1]} is older than 11.5.1`); process.exit(1); }
+            const [major, minor] = process.argv[1].split(".").map(Number);
+            const ok = major > 11 || (major === 11 && minor >= 15);
+            if (!ok) { console.error(`npm ${process.argv[1]} is older than 11.15.0`); process.exit(1); }
           ' "$(npm --version)"
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -149,5 +149,6 @@ jobs:
       # npm, not pnpm, uploads the tarball: its trusted publisher and provenance work through this exact path.
       # Trusted publishing: npm exchanges the job's OIDC token, so no npm token exists, and it adds
       # provenance by itself for a public package published from a public repository.
-      - name: Publish the attested tarball
-        run: npm publish ./tarball/*.tgz --access public
+      # The version is only staged: it is public after a maintainer approves it on npmjs.com.
+      - name: Stage the attested tarball
+        run: npm stage publish ./tarball/*.tgz --access public
