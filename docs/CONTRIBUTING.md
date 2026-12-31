@@ -31,7 +31,7 @@ row is what CI runs, in the job named in the last column.
 | `src/` | The SDK; [ARCHITECTURE.md](./ARCHITECTURE.md) explains its layers |
 | `tests/` | One suite per resource; `fixtures.ts` holds the fake `fetch`; `ci/` checks the workflows and the Node versions |
 | `docs/` | [Invariants](./invariants.md), [adding an endpoint](./add-an-endpoint.md), the architecture and the changelog; `decisions/` holds why |
-| `.github/workflows/` | CI with its Gate summary, the npm release, the secret scan, CodeQL, Scorecard and the link checks |
+| `.github/workflows/` | CI with its Gate summary, the npm release, the secret scan, files and credits, CodeQL, Scorecard and the link checks |
 | `.github/requirements/` | The hash-pinned pre-commit and zizmor that CI installs |
 | `.gitleaks.toml`, `.gitleaksignore`, `.pre-commit-config.yaml` | The secret and personal-data rules, the history findings that are not secrets, and the git hook |
 | `scripts/check-suppressions.sh`, `.suppressions` | The suppression check and the listing it compares against |
@@ -59,3 +59,26 @@ row is what CI runs, in the job named in the last column.
 ## Commits and pull requests
 
 Follow the standard's [section 6](https://github.com/Vercroft/engineering-practices/blob/main/STANDARD.md#6-git-pull-requests-and-merging).
+
+## Release
+
+```mermaid
+flowchart LR
+  PR[Pull request] --> CI[CI and Gate summary]
+  CI --> Approval[Maintainer approval]
+  Approval --> Main[Merge to main]
+  Main --> Tag[Signed release tag]
+  Tag --> Build[Build job: tag check, tests, tarball loaded alone]
+  Build --> Publish[Publish job: attested SBOM]
+  Publish --> npm[npm, with provenance]
+```
+
+Only a maintainer releases, and nothing is pushed to `main`:
+
+1. In a pull request, set the version in `package.json` and `src/version.ts` and give it its date in `CHANGELOG.md`.
+2. After the merge, on an up-to-date `main`, tag it: `git tag -s vX.Y.Z -m vX.Y.Z`, then `git push origin vX.Y.Z`.
+3. If GitHub asks for an approval of the `npm` environment, give it once the build job is green.
+4. Check the new version and its provenance on the package's page on npm.
+
+npm never replaces a published version. When the upload itself failed, re-run the failed job: it publishes the same
+files. When a published version is wrong, release the next one.

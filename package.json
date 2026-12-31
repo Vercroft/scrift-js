@@ -1,6 +1,6 @@
 {
   "name": "scrift-sdk",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "TypeScript SDK for the Scrift brand asset API",
   "keywords": [
     "scrift",

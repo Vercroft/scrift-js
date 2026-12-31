@@ -1,9 +1,8 @@
 /**
  * Error hierarchy raised by the Scrift SDK.
  *
- * Every error raised by the SDK is an instance of {@link ScriftError}, so a
- * single `catch (err) { if (err instanceof ScriftError) … }` is sufficient to
- * catch everything the SDK might throw. Callers who want to react to specific
+ * Every fault of a request is an instance of {@link ScriftError}; a wrong
+ * argument or option is a `TypeError`. Callers who want to react to specific
  * failure modes can narrow to one of the subclasses below.
  */
 
