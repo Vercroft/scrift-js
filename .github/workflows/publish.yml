@@ -78,10 +78,10 @@ jobs:
       - name: Install the tarball alone and load it both ways
         env:
           TAG: ${{ github.ref_name }}
-        run: |
+        run: | # zizmor: ignore[adhoc-packages] # installs only the tarball this job packed, offline
           mkdir "$RUNNER_TEMP/clean"
           cd "$RUNNER_TEMP/clean"
-          npm install --offline --ignore-scripts --no-audit --no-fund "$RUNNER_TEMP"/release/*.tgz # zizmor: ignore[adhoc-packages] # installs only the tarball this job packed, offline
+          npm install --offline --ignore-scripts --no-audit --no-fund "$RUNNER_TEMP"/release/*.tgz
           node -e "if ('v' + require('scrift-sdk').VERSION !== process.env.TAG) process.exit(1)"
           node --input-type=module -e "import { VERSION } from 'scrift-sdk'; if ('v' + VERSION !== process.env.TAG) process.exit(1)"
 
