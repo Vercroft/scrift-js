@@ -305,8 +305,9 @@ function retryAfterSeconds(header: string | null): number | null {
   if (!Number.isNaN(seconds)) {
     return Number.isFinite(seconds) && seconds >= 0 ? seconds : null;
   }
-  // An HTTP date starts with a day name; Date.parse reads much else as a date.
-  const date = /^[A-Za-z]{3}/.test(text) ? Date.parse(text) : Number.NaN;
+  // An HTTP date starts with one of the seven day names; Date.parse reads much else as a date.
+  const dayName = /^(?:Mon(?:day)?|Tue(?:sday)?|Wed(?:nesday)?|Thu(?:rsday)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?)\b/;
+  const date = dayName.test(text) ? Date.parse(text) : Number.NaN;
   return Number.isNaN(date) ? null : Math.max(0, (date - Date.now()) / 1000);
 }
 

@@ -8,18 +8,7 @@ browsers, Deno, Bun, Cloudflare Workers, Vercel Edge.
 [![CI](https://github.com/Vercroft/scrift-js/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Vercroft/scrift-js/actions/workflows/ci.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Vercroft/scrift-js/badge)](https://scorecard.dev/viewer/?uri=github.com/Vercroft/scrift-js)
 
-How a change ships:
-
-```mermaid
-flowchart LR
-  PR[Pull request] --> CI[CI and Gate summary]
-  CI --> Approval[Maintainer approval]
-  Approval --> Main[Merge to main]
-  Main --> Tag[Signed release tag]
-  Tag --> Build[Build job: tag check, tests, tarball loaded alone]
-  Build --> Publish[Publish job: attested SBOM]
-  Publish --> npm[npm, with provenance]
-```
+How a change ships: [the release steps](https://github.com/Vercroft/scrift-js/blob/main/docs/CONTRIBUTING.md#release).
 
 ## Install
 
@@ -149,7 +138,8 @@ try {
 Every error exposes:
 
 - `message` - human-readable description
-- `statusCode` - HTTP status; `undefined` when no complete answer arrived, as after a timeout
+- `statusCode` - HTTP status. An error answer keeps it even when its body breaks off. `undefined` when no status
+  arrived, when a successful answer broke off before its end, and for a redirect in a browser
 - `cause` - the fault underneath, when there is one
 - `errorCode` - machine-readable code from the API (e.g. `"service_not_found"`)
 

@@ -216,6 +216,14 @@ describe('Retry-After', () => {
     expect(err.retryAfter).toBeNull();
   });
 
+  it.each(['after 5', 'foo 1'])('%s is no date: 1 second, retryAfter null', async (header) => {
+    const { err, waited } = await run(header);
+    expect(waited).toBe(1000);
+    expect(err.retryAfter).toBeNull();
+    // A past date means no wait, so this one is still read as a date.
+    expect(parseRetryAfter('Sunday, 06-Nov-94 08:49:37 GMT')).toBe(0);
+  });
+
   it('0.2 waits 200 ms and is read as 1 second', async () => {
     const { err, waited } = await run('0.2');
     expect(waited).toBe(200);
