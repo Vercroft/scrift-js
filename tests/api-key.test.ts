@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+
 import { describe, expect, it } from 'vitest';
 
 import { validateApiKey } from '../src/api-key.js';
@@ -5,6 +7,24 @@ import { validateApiKey } from '../src/api-key.js';
 describe('validateApiKey', () => {
   it('accepts scrf_ + 8+ alphanumeric', () => {
     expect(() => validateApiKey('scrf_testkey123456')).not.toThrow();
+  });
+
+  // The API makes a key as the prefix and 32 random bytes in base64url, whose alphabet has "-" and "_".
+  it.each(['scrf_', 'scrf_int_'])('accepts every %s key in the form the API makes them', (prefix) => {
+    const keys = Array.from({ length: 20_000 }, () => prefix + randomBytes(32).toString('base64url'));
+    const refused = keys.filter((key) => {
+      try {
+        validateApiKey(key);
+        return false;
+      } catch {
+        return true;
+      }
+    });
+    expect(refused.length).toBe(0);
+  });
+
+  it('names the allowed characters when it refuses a key', () => {
+    expect(() => validateApiKey(['scrf', 'bad key!'].join('_'))).toThrow('letters, digits, - or _');
   });
 
   it('accepts scrf_int_ internal keys', () => {

@@ -7,7 +7,7 @@
 
 import type { HttpClient } from '../http.js';
 import type { RasterOptions } from '../types.js';
-import { assertValidRasterArgs } from '../types.js';
+import { assertValidRasterSize, slugPath } from '../types.js';
 
 export class RasterResource {
   constructor(private readonly http: HttpClient) {}
@@ -20,9 +20,9 @@ export class RasterResource {
    * @param options.variant Optional variant name.
    */
   getPng(slug: string, options: RasterOptions = {}): Promise<ArrayBuffer> {
-    assertValidRasterArgs(slug, options.size);
+    assertValidRasterSize(options.size);
     return this.http.requestArrayBuffer({
-      path: `/v1/png/${encodeURIComponent(slug)}`,
+      path: `/v1/png/${slugPath(slug)}`,
       query: {
         size: options.size,
         variant: options.variant,
@@ -42,9 +42,9 @@ export class RasterResource {
     slug: string,
     options: RasterOptions = {},
   ): Promise<ArrayBuffer> {
-    assertValidRasterArgs(slug, options.size);
+    assertValidRasterSize(options.size);
     return this.http.requestArrayBuffer({
-      path: `/v1/webp/${encodeURIComponent(slug)}`,
+      path: `/v1/webp/${slugPath(slug)}`,
       query: {
         size: options.size,
         variant: options.variant,

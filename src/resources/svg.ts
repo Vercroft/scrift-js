@@ -9,6 +9,7 @@
 
 import type { HttpClient } from '../http.js';
 import type { SvgOptions } from '../types.js';
+import { slugPath } from '../types.js';
 
 export class SvgResource {
   constructor(private readonly http: HttpClient) {}
@@ -25,7 +26,7 @@ export class SvgResource {
    */
   get(slug: string, options: SvgOptions = {}): Promise<string> {
     return this.http.requestText({
-      path: `/v1/svg/${encodeURIComponent(slug)}`,
+      path: `/v1/svg/${slugPath(slug)}`,
       query: { variant: options.variant },
     });
   }
